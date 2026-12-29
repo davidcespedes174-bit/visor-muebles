@@ -435,7 +435,7 @@
     .assembly-tools button[aria-pressed="true"] { background: #0f6659; color: white; }
     .assembly-tools label { display: flex; align-items: center; gap: 8px; margin-top: 6px; font-size: .85rem; }
     .assembly-tools input { flex: 1; min-width: 60px; }
-    body.client-mode .status { bottom: 74px; }
+    body.client-mode .status { bottom: 128px;pointer-events:none } .assembly-tools button{padding:6px;border:0;border-radius:5px;cursor:pointer} @media(max-width:520px){.assembly-tools button{font-size:12px;padding:6px 4px}.assembly-tools{max-width:calc(100vw - 12px);padding:8px}}
     @media (min-width: 821px) {
       .assembly-card, .assembly-tools {
         left: calc((100vw - 404px) / 2);
@@ -450,7 +450,7 @@
     body.share-landing .topbar > *:not(:first-child),
     body.share-landing .side { display: none !important; }
   
-  </style>
+  @media(min-width:821px){body.client-mode #viewer{right:404px}} #viewer canvas{width:100%;height:100%;display:block}</style>
 </head>
 <body data-hosting="static">
   <div id="viewer"></div>
@@ -498,6 +498,8 @@
     <span id="assemblyDimensions"></span>
   </div>
   <div id="assemblyTools" class="assembly-tools" hidden role="group" aria-label="Vista del mueble">
+    <div id="sizeText" hidden style="text-align:center;font-weight:650;font-size:13px;padding-bottom:6px"></div>
+    <button id="dimsBtn" type="button" aria-pressed="false">Cotas OFF</button>
     <button id="xrayBtn" aria-pressed="false">Modo Rayos X</button>
     <button id="originalBtn" aria-pressed="true">Color Original</button>
     <button id="shareBtn">Compartir</button>
@@ -577,7 +579,10 @@
     camera.position.set(4, 3, 5);
 
     const controls = new OrbitControls(camera, renderer.domElement);
-    controls.enableDamping = true;
+    const coarse=matchMedia('(any-pointer: coarse)');
+    controls.enableDamping = !coarse.matches;
+    controls.rotateSpeed = coarse.matches ? 0.45 : 1;
+    controls.zoomSpeed = coarse.matches ? 0.8 : 1;
     controls.dampingFactor = 0.08;
     controls.target.set(0, 0, 0);
 
@@ -601,6 +606,69 @@
     const xrayBtn = document.getElementById('xrayBtn');
     const originalBtn = document.getElementById('originalBtn');
     const explodeRange = document.getElementById('explodeRange');
+    const dimsBtn=document.getElementById('dimsBtn');
+    const sizeText=document.getElementById('sizeText');
+    const layer=document.createElement('canvas');
+    layer.style.cssText='position:fixed;inset:0;pointer-events:none;z-index:2;width:100%;height:100%';
+    document.body.append(layer);
+    const pen=layer.getContext('2d');
+    let completeBox=null, lastPose='';
+    function setDims(enabled){
+      dimsBtn.setAttribute('aria-pressed',String(enabled));
+      dimsBtn.textContent=enabled?'Cotas ON':'Cotas OFF';
+      layer.hidden=sizeText.hidden=!enabled;
+      lastPose='';
+    }
+    setDims(false);
+    dimsBtn.onclick=()=>setDims(layer.hidden);
+    const mm=n=>(Math.round(n*100000)/100).toLocaleString('es-ES',{maximumFractionDigits:2,useGrouping:false});
+    function drawDims(){
+      if(layer.hidden||!completeBox)return;
+      const w=viewerEl.clientWidth,h=innerHeight,r=Math.min(devicePixelRatio||1,2);
+      const pose=[w,h,r,...camera.matrixWorld.elements,...camera.projectionMatrix.elements,explodeRange.value].join();
+      if(lastPose===pose)return;
+      lastPose=pose;
+      layer.style.width=w+"px";layer.width=w*r;layer.height=h*r;pen.scale(r,r);
+      const box=completeBox,side=box.getSize(new THREE.Vector3());
+      sizeText.textContent='Largo '+mm(side.x)+' · Alto '+mm(side.y)+' · Prof. '+mm(side.z)+' mm';
+      if(+explodeRange.value){sizeText.textContent+=' (armado)';return}
+      const project=pt=>{const p=pt.clone().project(camera);return [(1+p.x)*w/2,(1-p.y)*h/2,p.z]};
+      const center=project(box.getCenter(new THREE.Vector3()));
+      pen.font='bold 13px system-ui';pen.textAlign='center';pen.textBaseline='middle';
+      const occupied=[];
+      for(const axis of [0,1,2]){
+        const label=['Largo ','Alto ','Prof. '][axis]+mm(side.getComponent(axis))+' mm';
+        const half=pen.measureText(label).width/2+7;
+        let best=-Infinity,winner;
+        for(let i=0;i<4;i++){
+          const a=box.min.clone();
+          for(let j=1;j<=2;j++){const k=(axis+j)%3;if(i&1<<(j-1))a.setComponent(k,box.max.getComponent(k))}
+          const b=a.clone().setComponent(axis,box.max.getComponent(axis));
+          const A=project(a),B=project(b),dx=B[0]-A[0],dy=B[1]-A[1],len=Math.hypot(dx,dy);
+          if(len<25||Math.abs(A[2])>1||Math.abs(B[2])>1)continue;
+          const distance=((A[0]-center[0])*dy-(A[1]-center[1])*dx)/len;
+          const nx=Math.sign(distance)*dy/len,ny=-Math.sign(distance)*dx/len;
+          const off=18+Math.abs(nx)*half;
+          const x=(A[0]+B[0])/2+nx*off,y=(A[1]+B[1])/2+ny*off;
+          const score=Math.abs(distance)+(axis===0?ny*12:axis===1?-nx*20:0)-(x<half||x>w-half||y<60||y>h-115?1e4:0)
+           -(occupied.some(q=>Math.abs(x-q.x)<half+q.half&&Math.abs(y-q.y)<26)?2e4:0);
+          if(score>best){best=score;winner={A,B,nx,ny,x,y}}
+        }
+        if(!winner||best<0)continue;
+        const {A,B,nx,ny,x,y}=winner;
+        occupied.push({x,y,half});
+        pen.beginPath();
+        for(const p of [A,B]){
+          pen.moveTo(p[0],p[1]);pen.lineTo(p[0]+nx*23,p[1]+ny*23);
+        }
+        pen.moveTo(A[0]+nx*18,A[1]+ny*18);pen.lineTo(B[0]+nx*18,B[1]+ny*18);
+        pen.moveTo((A[0]+B[0])/2+nx*18,(A[1]+B[1])/2+ny*18);pen.lineTo(x,y);
+        pen.strokeStyle='#fff';pen.lineWidth=3;pen.stroke();pen.strokeStyle='#075c50';pen.lineWidth=1.3;pen.stroke();
+        pen.fillStyle='#075c50';pen.fillRect(x-half,y-11,2*half,22);pen.fillStyle='white';pen.fillText(label,x,y);
+      }
+    }
+
+
     const explosion = [];
     explodeRange.addEventListener('input', () => {
       const amount = Number(explodeRange.value) / 100;
@@ -767,7 +835,7 @@
       selectedId = null;
       activeManifest = null;
       assemblyCard.hidden = true;
-      assemblyTools.hidden = true;
+      setDims(false);completeBox=null;assemblyTools.hidden = true;
       explosion.length = 0;
       explodeRange.value = '0';
       setXray(false);
@@ -909,6 +977,8 @@
         renderPieceList();
         frameObject(currentRoot);
         const targetPiece = focusPieceId && objectsByPiece.has(focusPieceId) ? focusPieceId : null;
+        completeBox=new THREE.Box3().setFromObject(currentRoot,true);
+        setDims(true);
         assemblyTools.hidden = false;
         if (targetPiece) {
           setXray(true);
@@ -1125,10 +1195,11 @@
     }
 
     renderer.domElement.addEventListener('pointerdown', (event) => {
-      down = { x: event.clientX, y: event.clientY };
+      down = event.isPrimary ? { x: event.clientX, y: event.clientY } : null;
     });
 
     renderer.domElement.addEventListener('pointerup', (event) => {
+      if(!down||!event.isPrimary)return;
       const moved = Math.hypot(event.clientX - down.x, event.clientY - down.y);
       if (moved <= 6) pick(event.clientX, event.clientY);
     });
@@ -1164,7 +1235,7 @@
     function animate() {
       requestAnimationFrame(animate);
       controls.update();
-      renderer.render(scene, camera);
+      renderer.render(scene, camera);drawDims();
     }
 
     animate();
