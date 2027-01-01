@@ -487,7 +487,7 @@
       </div>
     </section>
     <section class="search">
-      <input id="searchInput" placeholder="Buscar pieza, capa, medida..." />
+      <input type="search" id="searchInput" aria-label="Buscar pieza, capa o medidas en milímetros" placeholder="Pieza, capa o medidas · 2000 x 50" /><div id="matchCount" role="status" style="font-size:13px;color:#075c50"></div>
     </section>
     <section id="pieceList" class="list"></section>
   </aside>
@@ -1112,7 +1112,20 @@
 
     function renderPieceList() {
       const query = searchInput.value.trim().toLowerCase();
+      const numbers = query.replace(/\s*mm\b/g, '').trim().split(/\s*[x×*]\s*/);
+      const bySize = [2,3].includes(numbers.length) && numbers.every(n=>/^\d+(?:[.,]\d+)?$/.test(n));
+      const fits = (value,i) => {
+        const n=numbers[i].replace(',','.');
+        return n.includes('.') ? Math.abs(value-Number(n))<0.0001 : Math.round(value)===Number(n);
+      };
       const filtered = pieces.filter((piece) => {
+        if(bySize){
+          const d=pieceDimensions(piece);
+          const l=Number(piece.largo_mm??d.width),w=Number(piece.ancho_mm??d.height);
+          const t=Number(piece.espesor_mm??d.thickness);
+          return l>0 && w>0 && ((fits(l,0)&&fits(w,1))||(fits(w,0)&&fits(l,1))) &&
+            (numbers.length===2||(t>0&&fits(t,2)));
+        }
         const dims = pieceDimensions(piece);
         const text = [
           piece.id,
@@ -1161,6 +1174,8 @@
         fragment.appendChild(row);
       }
 
+      document.getElementById('matchCount').textContent=query
+        ? (filtered.length ? filtered.length+(filtered.length===1?' pieza encontrada':' piezas encontradas') : 'Sin coincidencias') : '';
       pieceListEl.replaceChildren(fragment);
       updateCount();
     }
@@ -1215,7 +1230,7 @@
       if (file) loadUploadedModel(file);
       glbInput.value = '';
     });
-    searchInput.addEventListener('input', renderPieceList);
+    searchInput.addEventListener('input', () => {renderPieceList();pieceListEl.scrollTop=0;});
     ui.fit.addEventListener('click', () => currentRoot && frameObject(currentRoot));
     ui.showAll.addEventListener('click', showAll);
     ui.hideOther.addEventListener('click', hideOtherPieces);
