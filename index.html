@@ -450,7 +450,15 @@
     body.share-landing .topbar > *:not(:first-child),
     body.share-landing .side { display: none !important; }
   
-  @media(min-width:821px){body.client-mode #viewer{right:404px}} #viewer canvas{width:100%;height:100%;display:block}</style>
+  @media(min-width:821px){body.client-mode #viewer{right:404px}} #viewer canvas{width:100%;height:100%;display:block}
+    #matchNav:not([hidden]){display:flex;align-items:center;justify-content:center;gap:5px;flex-wrap:wrap;margin:0 0 6px}
+    #matchNav button,#matchView{background:#e6efed;color:#14443c;border:0;border-radius:7px;padding:7px;font-weight:600}
+    #matchNav button[aria-pressed=true],#matchView{background:#086359;color:white}
+    #matchStep{font-size:13px;font-weight:700;min-width:54px;text-align:center}
+    #matchView{display:none}
+    body.matching .status{display:none}
+    @media(max-width:820px){body.matching #matchView{display:inline-block;margin-top:4px}body.matching .piece-card{display:none}body.matching .side{grid-template-rows:auto 1fr}}
+    </style>
 </head>
 <body data-hosting="static">
   <div id="viewer"></div>
@@ -487,7 +495,7 @@
       </div>
     </section>
     <section class="search">
-      <input type="search" id="searchInput" aria-label="Buscar pieza, capa o medidas en milímetros" placeholder="Pieza, capa o medidas · 2000 x 50" /><div id="matchCount" role="status" style="font-size:13px;color:#075c50"></div>
+      <input type="search" id="searchInput" aria-label="Buscar pieza, capa o medidas en milímetros" placeholder="Pieza, capa o medidas · 2000 x 50" /><div id="matchCount" role="status" style="font-size:13px;color:#075c50"></div><button id="matchView">Ver coincidencias en 3D</button>
     </section>
     <section id="pieceList" class="list"></section>
   </aside>
@@ -498,6 +506,13 @@
     <span id="assemblyDimensions"></span>
   </div>
   <div id="assemblyTools" class="assembly-tools" hidden role="group" aria-label="Vista del mueble">
+    <div id="matchNav" hidden>
+      <button id="matchPrev" aria-label="Pieza anterior">◀</button>
+      <span id="matchStep" aria-live="polite"></span>
+      <button id="matchNext" aria-label="Pieza siguiente">▶</button>
+      <button id="matchOnly" aria-pressed="false">Aislar grupo</button>
+      <button id="matchReset">Mostrar todo</button>
+    </div>
     <div id="sizeText" hidden style="text-align:center;font-weight:650;font-size:13px;padding-bottom:6px"></div>
     <button id="dimsBtn" type="button" aria-pressed="false">Cotas OFF</button>
     <button id="xrayBtn" aria-pressed="false">Modo Rayos X</button>
@@ -994,9 +1009,54 @@
       }
     }
 
+    const matchNav=document.getElementById('matchNav'),matchOnly=document.getElementById('matchOnly');
+    let matches=[], isolated=false, previous=null;
+    function groupUI(){
+      const active=matches.length>0;
+      document.body.classList.toggle('matching',active);
+      matchNav.hidden=!active;
+      const index=matches.indexOf(selectedId);
+      document.getElementById('matchStep').textContent=index<0?matches.length+' piezas':(index+1)+' de '+matches.length;
+      matchOnly.setAttribute('aria-pressed',String(isolated));
+      matchOnly.textContent=isolated?'Ver contexto':'Aislar grupo';
+    }
+    function groupVisibility(){
+      for(const [id,objects] of objectsByPiece)for(const obj of objects)
+        obj.visible=matches.includes(id)||(!isolated&&previous.visible.get(obj));
+    }
+    function groupSearch(ids){
+      if(!ids.length&&!previous)return;
+      if(ids.length&&!previous){
+        previous={visible:new Map(),xray,selectedId};
+        for(const objects of objectsByPiece.values())for(const obj of objects)previous.visible.set(obj,obj.visible);
+      }
+      matches=ids;isolated=false;
+      if(ids.length){
+        selectPiece(null,false,true);
+        groupVisibility();setXray(true);groupUI();
+      }else{
+        const saved=previous;previous=null;
+        for(const [obj,visible] of saved.visible)obj.visible=visible;
+        setXray(saved.xray);selectPiece(saved.selectedId,false,true);
+      }
+    }
+    function stepMatch(direction){
+      const index=matches.indexOf(selectedId);
+      const next=index<0?(direction>0?0:matches.length-1):(index+direction+matches.length)%matches.length;
+      const id=matches[next];
+      for(const obj of objectsByPiece.get(id)||[])obj.visible=true;
+      setXray(true);selectPiece(id);
+      pieceListEl.querySelector('.selected')?.scrollIntoView({block:'nearest'});
+    }
+    document.getElementById('matchPrev').onclick=()=>stepMatch(-1);
+    document.getElementById('matchNext').onclick=()=>stepMatch(1);
+    document.getElementById('matchView').onclick=()=>setMobileMenuOpen(false);
+    document.getElementById('matchReset').onclick=()=>showAll();
+    matchOnly.onclick=()=>{isolated=!isolated;groupVisibility();groupUI();renderPieceList()};
     function highlightSelected() {
       for (const [pieceId, objects] of objectsByPiece.entries()) {
         const selected = pieceId === selectedId;
+        const found=matches.includes(pieceId);
         for (const object of objects) {
           const oldHighlight = object.userData.highlightMaterial;
           if (oldHighlight) {
@@ -1007,16 +1067,16 @@
           object.renderOrder = object.userData.originalRenderOrder || 0;
           if (isClientView && xray) {
             const material = new THREE.MeshBasicMaterial({
-              color: selected ? 0x00d4aa : 0xc5cdd2,
+              color: selected ? 0x00d4aa : found ? 0xff851b : 0xc5cdd2,
               transparent: true,
-              opacity: selected ? 1 : 0.25,
-              depthTest: !selected,
+              opacity: selected||found ? 1 : matches.length ? 0.12 : 0.25,
+              depthTest: !selected&&!found,
               depthWrite: false,
               side: THREE.DoubleSide
             });
             object.userData.highlightMaterial = material;
             object.material = material;
-            object.renderOrder = selected ? 1000 : 0;
+            object.renderOrder = selected ? 1000 : found ? 900 : 0;
           } else if (selected && !isClientView) {
             const source = object.userData.originalMaterial;
             const highlight = Array.isArray(source)
@@ -1040,8 +1100,9 @@
       }
     }
 
-    function selectPiece(pieceId, frame = false) {
+    function selectPiece(pieceId, frame = false, keepOpen=false) {
       selectedId = pieceId;
+      groupUI();
       const piece = pieceById.get(pieceId);
       const dims = pieceDimensions(piece);
       assemblyCard.hidden = !isClientView || !piece;
@@ -1065,7 +1126,7 @@
       highlightSelected();
       renderPieceList();
 
-      if (window.matchMedia('(max-width: 820px)').matches && piecePanel.classList.contains('mobile-open')) {
+      if (!keepOpen && window.matchMedia('(max-width: 820px)').matches && piecePanel.classList.contains('mobile-open')) {
         setMobilePanelOpen(false);
       }
 
@@ -1089,6 +1150,10 @@
     }
 
     function showAll() {
+      if(previous){
+        previous=null;matches=[];isolated=false;searchInput.value='';
+        setXray(false);selectPiece(null,false,true);
+      }
       for (const objects of objectsByPiece.values()) {
         for (const object of objects) object.visible = true;
       }
@@ -1098,6 +1163,7 @@
 
     function hideOtherPieces() {
       if (!selectedId) return;
+      if(matches.length){isolated=false;groupUI()}
       for (const [pieceId, objects] of objectsByPiece.entries()) {
         for (const object of objects) object.visible = pieceId === selectedId;
       }
@@ -1110,7 +1176,7 @@
       countInfo.textContent = `${pieces.length} piezas | ${hiddenCount} ocultas`;
     }
 
-    function renderPieceList() {
+    function renderPieceList(searchChanged=false) {
       const query = searchInput.value.trim().toLowerCase();
       const numbers = query.replace(/\s*mm\b/g, '').trim().split(/\s*[x×*]\s*/);
       const bySize = [2,3].includes(numbers.length) && numbers.every(n=>/^\d+(?:[.,]\d+)?$/.test(n));
@@ -1166,7 +1232,7 @@
         toggle.title = hidden ? 'Mostrar' : 'Ocultar';
         toggle.textContent = hidden ? 'Off' : 'On';
         row.append(description, toggle);
-        row.addEventListener('click', () => selectPiece(piece.id));
+        row.addEventListener('click', () => {if(matches.length)setXray(true);selectPiece(piece.id)});
         toggle.addEventListener('click', (event) => {
           event.stopPropagation();
           hidePiece(piece.id, !hidden);
@@ -1174,6 +1240,11 @@
         fragment.appendChild(row);
       }
 
+      if(searchChanged&&isClientView){
+        const ids=filtered.map(p=>p.id).filter(id=>objectsByPiece.has(id));
+        groupSearch(bySize&&ids.length>1?ids:[]);
+        return renderPieceList();
+      }
       document.getElementById('matchCount').textContent=query
         ? (filtered.length ? filtered.length+(filtered.length===1?' pieza encontrada':' piezas encontradas') : 'Sin coincidencias') : '';
       pieceListEl.replaceChildren(fragment);
@@ -1202,7 +1273,7 @@
       }
 
       const hits = raycaster.intersectObjects(targets, false);
-      const hit = hits.find((item) => item.object.userData.pieceId);
+      const hit = hits.find((item) => !matches.length ? item.object.userData.pieceId : matches.includes(item.object.userData.pieceId));
       if (hit) {
         if (isClientView) setXray(true);
         selectPiece(hit.object.userData.pieceId);
@@ -1230,7 +1301,7 @@
       if (file) loadUploadedModel(file);
       glbInput.value = '';
     });
-    searchInput.addEventListener('input', () => {renderPieceList();pieceListEl.scrollTop=0;});
+    searchInput.addEventListener('input', () => {renderPieceList(true);pieceListEl.scrollTop=0;});
     ui.fit.addEventListener('click', () => currentRoot && frameObject(currentRoot));
     ui.showAll.addEventListener('click', showAll);
     ui.hideOther.addEventListener('click', hideOtherPieces);
