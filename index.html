@@ -277,7 +277,7 @@
       font-size: 13px;
     }
 
-    @media (max-width: 820px) {
+    @media (max-width: 820px), (pointer: coarse) and (max-height: 500px) {
       .topbar {
         display: none;
         top: calc(env(safe-area-inset-top, 0px) + 54px);
@@ -436,13 +436,13 @@
     .assembly-tools label { display: flex; align-items: center; gap: 8px; margin-top: 6px; font-size: .85rem; }
     .assembly-tools input { flex: 1; min-width: 60px; }
     body.client-mode .status { bottom: 205px;pointer-events:none } .assembly-tools button{padding:6px;border:0;border-radius:5px;cursor:pointer} @media(max-width:520px){.assembly-tools button{font-size:12px;padding:6px 4px}.assembly-tools{max-width:calc(100vw - 12px);padding:8px}}
-    @media (min-width: 821px) {
+    @media (min-width: 821px) and (min-height: 501px), (min-width: 821px) and (pointer: fine) {
       .assembly-card, .assembly-tools {
         left: calc((100vw - 404px) / 2);
         max-width: calc(100vw - 436px);
       }
     }
-    @media (max-width: 820px) {
+    @media (max-width: 820px), (pointer: coarse) and (max-height: 500px) {
       .assembly-card { top: 68px; }
       body.mobile-panel-open .assembly-card, body.mobile-panel-open .assembly-tools { visibility: hidden; }
     }
@@ -450,19 +450,38 @@
     body.share-landing .topbar > *:not(:first-child),
     body.share-landing .side { display: none !important; }
   
-  @media(min-width:821px){body.client-mode #viewer{right:404px}} #viewer canvas{width:100%;height:100%;display:block}
+  @media(min-width: 821px) and (min-height: 501px), (min-width: 821px) and (pointer: fine){body.client-mode #viewer{right:404px}} #viewer canvas{width:100%;height:100%;display:block}
     #matchNav:not([hidden]){display:flex;align-items:center;justify-content:center;gap:5px;flex-wrap:wrap;margin:0 0 6px}
     #matchNav button,#matchView{background:#e6efed;color:#14443c;border:0;border-radius:7px;padding:7px;font-weight:600}
     #matchNav button[aria-pressed=true],#matchView{background:#086359;color:white}
     #matchStep{font-size:13px;font-weight:700;min-width:54px;text-align:center}
     #matchView{display:none}
     body.matching .status{display:none}
-    @media(max-width:820px){body.matching #matchView{display:inline-block;margin-top:4px}body.matching .piece-card{display:none}body.matching .side{grid-template-rows:auto 1fr}}
-    </style>
+    @media(max-width: 820px), (pointer: coarse) and (max-height: 500px){body.matching #matchView{display:inline-block;margin-top:4px}body.matching .piece-card{display:none}body.matching .side{grid-template-rows:auto 1fr}}
+    
+@media(max-width: 820px), (pointer: coarse) and (max-height: 500px){
+ body:not(.mobile-menu-open):not(.matching):not(.quick-hide) #assemblyTools,
+ body.matching:not(.mobile-menu-open) #assemblyTools>:not(#matchNav),
+ body.mobile-menu-open #assemblyCard,body.mobile-menu-open .status,
+ body.quick-hide #mobileMenuBtn,body.quick-hide #assemblyCard,body.quick-hide .status,body.quick-hide #dimensionOverlay,
+ body.quick-hide #assemblyTools>:not(#actionsMobile),body.quick-hide #actionsMobile>:not(#quick){display:none!important}
+ body.mobile-menu-open #assemblyTools{
+  width:min(440px,calc(100vw - 20px));max-height:calc(100dvh - 190px - env(safe-area-inset-top));overflow:auto;
+  text-align:center;padding:12px;bottom:max(10px,env(safe-area-inset-bottom))
+ }
+ #assemblyTools button,#batch{min-height:40px;font-size:13px}
+ #assemblyTools button:not(:disabled):not([aria-pressed=true]){background:#e5f1ee;color:#123d37}
+ #actionsMobile>*{flex:1 1 42%}
+ body.quick-hide #assemblyTools{top:calc(10px + env(safe-area-inset-top));bottom:auto;left:12px;transform:none;padding:0;background:none;box-shadow:none;z-index:9}
+ body.quick-hide #actionsMobile{margin:0!important}
+ body.quick-hide #quick{min-height:46px;padding:0 18px;border-radius:24px;font-weight:700;box-shadow:0 4px 16px #15362d40;white-space:nowrap}
+ body.client-mode:not(.mobile-menu-open) .status{bottom:max(12px,env(safe-area-inset-bottom))}
+}
+</style>
 </head>
 <body data-hosting="static">
   <div id="viewer"></div>
-  <button id="mobileMenuBtn" class="mobile-menu-toggle" type="button" aria-controls="viewerOptions" aria-expanded="false">☰ Opciones</button>
+  <button id="mobileMenuBtn" class="mobile-menu-toggle" type="button" aria-controls="viewerOptions assemblyTools" aria-expanded="false">☰ Opciones</button>
 
   <div class="topbar" id="viewerOptions">
     <strong>DC 3D Viewer</strong>
@@ -514,7 +533,7 @@
       <button id="matchReset">Mostrar todo</button>
     </div>
     <div id="sizeText" hidden style="text-align:center;font-weight:650;font-size:13px;padding-bottom:6px"></div>
-    <div style="display:flex;flex-wrap:wrap;justify-content:center;gap:4px;margin-bottom:5px"><button id="vanish" disabled>Ocultar selección</button>
+    <div id="actionsMobile" style="display:flex;flex-wrap:wrap;justify-content:center;gap:4px;margin-bottom:5px"><button id="vanish" disabled>Ocultar selección</button>
 <button id="quick" aria-pressed="false">Ocultar al tocar</button>
 <select id="batch" aria-label="Ocultar por grupo" style="padding:6px;border:1px solid #b2c9c5;border-radius:6px;background:white;color:#16362e"><option value="">Ocultar…</option><option value="door">Puertas</option><option value="drawer">Frentes de cajón</option><option value="side">Laterales</option></select>
 <button id="backVis" disabled>Restaurar última</button>
@@ -629,7 +648,7 @@
     const dimsBtn=document.getElementById('dimsBtn');
     const sizeText=document.getElementById('sizeText');
     const layer=document.createElement('canvas');
-    layer.style.cssText='position:fixed;inset:0;pointer-events:none;z-index:2;width:100%;height:100%';
+    layer.id='dimensionOverlay';layer.style.cssText='position:fixed;inset:0;pointer-events:none;z-index:2;width:100%;height:100%';
     document.body.append(layer);
     const pen=layer.getContext('2d');
     let completeBox=null, lastPose='';
@@ -1139,7 +1158,7 @@
       highlightSelected();
       renderPieceList();
 
-      if (!keepOpen && window.matchMedia('(max-width: 820px)').matches && piecePanel.classList.contains('mobile-open')) {
+      if (!keepOpen && window.matchMedia('(max-width: 820px), (pointer: coarse) and (max-height: 500px)').matches && piecePanel.classList.contains('mobile-open')) {
         setMobilePanelOpen(false);
       }
 
@@ -1156,8 +1175,10 @@
 let quickMode=false
 function quickSet(v){
  quickMode=v
+ document.body.classList.toggle('quick-hide',v)
+ if(v)setMobileMenuOpen(false)
  elVis('quick').setAttribute('aria-pressed',String(v))
- elVis('quick').textContent=v?'Ocultar al tocar · ON':'Ocultar al tocar'
+ elVis('quick').textContent=v?'● Ocultar activo · Salir ×':'Ocultar al tocar'
  elVis('quick').style.background=v?'#ad4b19':''
  elVis('quick').style.color=v?'white':''
 }
@@ -1174,7 +1195,11 @@ elVis('batch').onchange=e=>{
  e.target.value=''
  if(ids.length)hideIds(ids);else setStatus('No se identificaron piezas de ese grupo. Elegí una pieza manualmente.')
 }
-elVis('quick').onclick=()=>{quickSet(!quickMode);if(quickMode)originalVis()}
+elVis('quick').onclick=()=>{
+ quickSet(!quickMode)
+ if(quickMode){originalVis();selectPiece(null,false,true)}
+ else if(window.matchMedia('(max-width: 820px), (pointer: coarse) and (max-height: 500px)').matches)setMobileMenuOpen(true)
+}
 
     function originalVis(){
       if(previous){searchInput.value='';groupSearch([])}
