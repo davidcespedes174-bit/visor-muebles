@@ -435,7 +435,7 @@
     .assembly-tools button[aria-pressed="true"] { background: #0f6659; color: white; }
     .assembly-tools label { display: flex; align-items: center; gap: 8px; margin-top: 6px; font-size: .85rem; }
     .assembly-tools input { flex: 1; min-width: 60px; }
-    body.client-mode .status { bottom: 128px;pointer-events:none } .assembly-tools button{padding:6px;border:0;border-radius:5px;cursor:pointer} @media(max-width:520px){.assembly-tools button{font-size:12px;padding:6px 4px}.assembly-tools{max-width:calc(100vw - 12px);padding:8px}}
+    body.client-mode .status { bottom: 205px;pointer-events:none } .assembly-tools button{padding:6px;border:0;border-radius:5px;cursor:pointer} @media(max-width:520px){.assembly-tools button{font-size:12px;padding:6px 4px}.assembly-tools{max-width:calc(100vw - 12px);padding:8px}}
     @media (min-width: 821px) {
       .assembly-card, .assembly-tools {
         left: calc((100vw - 404px) / 2);
@@ -514,7 +514,12 @@
       <button id="matchReset">Mostrar todo</button>
     </div>
     <div id="sizeText" hidden style="text-align:center;font-weight:650;font-size:13px;padding-bottom:6px"></div>
-    <button id="dimsBtn" type="button" aria-pressed="false">Cotas OFF</button>
+    <div style="display:flex;flex-wrap:wrap;justify-content:center;gap:4px;margin-bottom:5px"><button id="vanish" disabled>Ocultar selección</button>
+<button id="quick" aria-pressed="false">Ocultar al tocar</button>
+<select id="batch" aria-label="Ocultar por grupo" style="padding:6px;border:1px solid #b2c9c5;border-radius:6px;background:white;color:#16362e"><option value="">Ocultar…</option><option value="door">Puertas</option><option value="drawer">Frentes de cajón</option><option value="side">Laterales</option></select>
+<button id="backVis" disabled>Restaurar última</button>
+<button id="allVis">Mostrar todo</button><button id="xOne">Rayos X · pieza</button></div>
+<button id="dimsBtn" type="button" aria-pressed="false">Cotas OFF</button>
     <button id="xrayBtn" aria-pressed="false">Modo Rayos X</button>
     <button id="originalBtn" aria-pressed="true">Color Original</button>
     <button id="shareBtn">Compartir</button>
@@ -700,7 +705,7 @@
     }
 
     xrayBtn.addEventListener('click', () => setXray(true));
-    originalBtn.addEventListener('click', () => setXray(false));
+    originalBtn.addEventListener('click', () => {transparentIds.clear();setXray(false)});
     document.getElementById('shareBtn').addEventListener('click', async () => {
       const link = new URL(window.location.href);
       if (selectedId) link.searchParams.set('pieza', selectedId);
@@ -833,6 +838,7 @@
     }
 
     function clearScene() {
+      stepsVis.length=0;transparentIds.clear();quickSet(false);elVis('backVis').disabled=true
       if (currentRoot) {
         scene.remove(currentRoot);
         currentRoot.traverse((object) => {
@@ -1077,6 +1083,12 @@
             object.userData.highlightMaterial = material;
             object.material = material;
             object.renderOrder = selected ? 1000 : found ? 900 : 0;
+          } else if (transparentIds.has(pieceId)) {
+            const mat=new THREE.MeshBasicMaterial({color:0x70b4ab,transparent:true,opacity:0.19,depthWrite:false,side:THREE.DoubleSide})
+            object.userData.highlightMaterial=object.material=mat
+          } else if (selected && isClientView) {
+            const tint=m=>{const c=m.clone();if(c.emissive)c.emissive.setHex(0x176951);else if(c.color)c.color.setHex(0x58d5ba);return c}
+            object.userData.highlightMaterial=object.material=Array.isArray(object.material)?object.material.map(tint):tint(object.material)
           } else if (selected && !isClientView) {
             const source = object.userData.originalMaterial;
             const highlight = Array.isArray(source)
@@ -1102,6 +1114,7 @@
 
     function selectPiece(pieceId, frame = false, keepOpen=false) {
       selectedId = pieceId;
+      elVis('vanish').disabled=elVis('xOne').disabled=!pieceId;
       groupUI();
       const piece = pieceById.get(pieceId);
       const dims = pieceDimensions(piece);
@@ -1137,7 +1150,69 @@
       window.parent?.postMessage({ type: 'dc-piece-selected', pieceId, piece }, '*');
     }
 
+
+    const transparentIds=new Set()
+    const elVis=id=>document.getElementById(id),stepsVis=[]
+let quickMode=false
+function quickSet(v){
+ quickMode=v
+ elVis('quick').setAttribute('aria-pressed',String(v))
+ elVis('quick').textContent=v?'Ocultar al tocar · ON':'Ocultar al tocar'
+ elVis('quick').style.background=v?'#ad4b19':''
+ elVis('quick').style.color=v?'white':''
+}
+function category(p){
+ const t=[p.meta?.rol,p.rol,p.nombre||p.displayName||p.name].join(' ').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/_/g,' ')
+ if(/contrafrente|bisagra|corredera|costado de cajon|lateral de cajon|lateral cajon|caja cajon/.test(t))return ''
+ if(/frentes? (de )?cajon|frente gaveta/.test(t))return 'drawer'
+ if(/puerta|porta |basculante/.test(t))return 'door'
+ if(/lateral|costado/.test(t))return 'side'
+ return ''
+}
+elVis('batch').onchange=e=>{
+ const ids=pieces.filter(p=>category(p)===e.target.value).map(p=>p.id)
+ e.target.value=''
+ if(ids.length)hideIds(ids);else setStatus('No se identificaron piezas de ese grupo. Elegí una pieza manualmente.')
+}
+elVis('quick').onclick=()=>{quickSet(!quickMode);if(quickMode)originalVis()}
+
+    function originalVis(){
+      if(previous){searchInput.value='';groupSearch([])}
+      transparentIds.clear();setXray(false)
+    }
+    function rememberVis(){
+      stepsVis.push([...objectsByPiece].filter(([id])=>isPieceHidden(id)).map(([id])=>id))
+      if(stepsVis.length>80)stepsVis.shift()
+      elVis('backVis').disabled=false
+    }
+    function hideIds(ids){
+      originalVis()
+      if(!ids.some(id=>!isPieceHidden(id)))return
+      rememberVis()
+      for(const id of ids)for(const obj of objectsByPiece.get(id)||[])obj.visible=false
+      selectPiece(null,false,true);updateCount()
+    }
+    elVis('vanish').onclick=()=>{if(selectedId)hideIds([selectedId])}
+    elVis('allVis').onclick=showAll
+    elVis('backVis').onclick=()=>{
+      if(!stepsVis.length)return
+      originalVis()
+      const hidden=new Set(stepsVis.pop())
+      for(const [id,objs] of objectsByPiece)for(const obj of objs)obj.visible=!hidden.has(id)
+      elVis('backVis').disabled=!stepsVis.length
+      selectPiece(null,false,true);updateCount()
+    }
+    elVis('xOne').onclick=()=>{
+      const id=selectedId
+      if(!id)return
+      quickSet(false);setXray(false)
+      if(transparentIds.has(id))transparentIds.delete(id);else transparentIds.add(id)
+      selectPiece(null,false,true)
+    }
     function hidePiece(pieceId, hidden) {
+      if(hidden)return hideIds([pieceId])
+      originalVis();rememberVis()
+
       const objects = objectsByPiece.get(pieceId) || [];
       for (const object of objects) object.visible = !hidden;
       renderPieceList();
@@ -1150,6 +1225,7 @@
     }
 
     function showAll() {
+      quickSet(false);stepsVis.length=0;elVis('backVis').disabled=true;originalVis();selectPiece(null,false,true)
       if(previous){
         previous=null;matches=[];isolated=false;searchInput.value='';
         setXray(false);selectPiece(null,false,true);
@@ -1163,7 +1239,7 @@
 
     function hideOtherPieces() {
       if (!selectedId) return;
-      if(matches.length){isolated=false;groupUI()}
+      const keepId=selectedId;originalVis();rememberVis();selectPiece(keepId,false,true)
       for (const [pieceId, objects] of objectsByPiece.entries()) {
         for (const object of objects) object.visible = pieceId === selectedId;
       }
@@ -1268,14 +1344,14 @@
       const targets = [];
       for (const objects of objectsByPiece.values()) {
         for (const object of objects) {
-          if (object.visible) targets.push(object);
+          if (object.visible&&!transparentIds.has(object.userData.pieceId)) targets.push(object);
         }
       }
 
       const hits = raycaster.intersectObjects(targets, false);
       const hit = hits.find((item) => !matches.length ? item.object.userData.pieceId : matches.includes(item.object.userData.pieceId));
       if (hit) {
-        if (isClientView) setXray(true);
+        if(quickMode)return hideIds([hit.object.userData.pieceId]);
         selectPiece(hit.object.userData.pieceId);
       }
     }
